@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>智駒洞察 - 官方下載中心</title>
-  <link rel="apple-touch-icon" sizes="180x180" href="./icon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./IMG_1066.jpeg" />
   <style>
     * {
       box-sizing: border-box;
@@ -337,7 +337,7 @@
   <div class="container">
     <div class="header">
       <div class="app-icon">
-        <img src="./icon.png" alt="智駒洞察" />
+        <img src="./IMG_1066.jpeg" alt="智駒洞察" />
       </div>
       <div class="title-area">
         <div class="app-name">智駒洞察</div>
@@ -413,9 +413,23 @@
       webAppUrl: "https://horse-racing-bot-9qogcq5696ruecpfxfqu77.streamlit.app/",
       iosProfileUrl: "./app.mobileconfig",
       androidApkUrl: "https://github.com/tszkit9-boop/zhiju-download/raw/refs/heads/main/download-page/ZhijuInsight.apk",
+      supabaseUrl: "https://YOUR_PROJECT_REF.supabase.co",
+      supabaseAnonKey: "YOUR_SUPABASE_ANON_KEY",
+      statId: "zhiju_app",
       counterNamespace: "zhiju-insight-hk",
       counterKey: "downloads"
     };
+
+    let currentDownloadCount = 0;
+
+    function hasSupabaseConfig() {
+      return (
+        CONFIG.supabaseUrl &&
+        CONFIG.supabaseAnonKey &&
+        !CONFIG.supabaseUrl.includes("YOUR_PROJECT_REF") &&
+        !CONFIG.supabaseAnonKey.includes("YOUR_SUPABASE_ANON_KEY")
+      );
+    }
 
     function formatCount(num) {
       if (typeof num !== "number" || isNaN(num)) return "0";
@@ -424,24 +438,74 @@
 
     async function fetchDownloadCount() {
       const el = document.getElementById("dlCount");
+      if (hasSupabaseConfig()) {
+        try {
+          const url = `${CONFIG.supabaseUrl}/rest/v1/app_stats?id=eq.${encodeURIComponent(CONFIG.statId)}&select=download_count`;
+          const res = await fetch(url, {
+            headers: {
+              "apikey": CONFIG.supabaseAnonKey,
+              "Authorization": `Bearer ${CONFIG.supabaseAnonKey}`
+            }
+          });
+          if (!res.ok) throw new Error("supabase fetch failed");
+          const rows = await res.json();
+          if (rows && rows[0]) {
+            currentDownloadCount = Number(rows[0].download_count) || 0;
+            el.textContent = formatCount(currentDownloadCount);
+            return;
+          }
+        } catch (e) {}
+      }
+
       try {
         const res = await fetch(`https://api.counterapi.dev/v1/${CONFIG.counterNamespace}/${CONFIG.counterKey}`);
-        if (!res.ok) throw new Error("fetch failed");
+        if (!res.ok) throw new Error("counterapi fetch failed");
         const data = await res.json();
-        el.textContent = formatCount(data.count ?? 0);
+        currentDownloadCount = Number(data.count) || 0;
+        el.textContent = formatCount(currentDownloadCount);
       } catch (e) {
-        el.textContent = "0";
+        el.textContent = formatCount(currentDownloadCount);
       }
     }
 
     async function incrementDownloadCount() {
       const el = document.getElementById("dlCount");
+      const nextCount = currentDownloadCount + 1;
+      currentDownloadCount = nextCount;
+      el.textContent = formatCount(nextCount);
+
+      if (hasSupabaseConfig()) {
+        try {
+          const url = `${CONFIG.supabaseUrl}/rest/v1/app_stats?id=eq.${encodeURIComponent(CONFIG.statId)}`;
+          const res = await fetch(url, {
+            method: "PATCH",
+            headers: {
+              "apikey": CONFIG.supabaseAnonKey,
+              "Authorization": `Bearer ${CONFIG.supabaseAnonKey}`,
+              "Content-Type": "application/json",
+              "Prefer": "return=representation"
+            },
+            body: JSON.stringify({ download_count: nextCount })
+          });
+          if (res.ok) {
+            const rows = await res.json();
+            if (rows && rows[0] && typeof rows[0].download_count === "number") {
+              currentDownloadCount = rows[0].download_count;
+              el.textContent = formatCount(currentDownloadCount);
+            }
+            return;
+          }
+        } catch (e) {}
+      }
+
       try {
         const res = await fetch(`https://api.counterapi.dev/v1/${CONFIG.counterNamespace}/${CONFIG.counterKey}/up`);
-        if (!res.ok) throw new Error("up failed");
-        const data = await res.json();
-        if (typeof data.count === "number") {
-          el.textContent = formatCount(data.count);
+        if (res.ok) {
+          const data = await res.json();
+          if (typeof data.count === "number") {
+            currentDownloadCount = data.count;
+            el.textContent = formatCount(currentDownloadCount);
+          }
         }
       } catch (e) {}
     }
